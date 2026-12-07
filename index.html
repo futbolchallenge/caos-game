@@ -1,1 +1,544 @@
 
+<!DOCTYPE html>
+<html lang="es">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>CAOS | La carrera</title>
+<style>
+:root {
+  --bg:#090b16; --panel:#14182a; --panel2:#1c2238;
+  --text:#f4f5ff; --muted:#929bb8; --purple:#9167ff;
+  --cyan:#35d8e8; --gold:#ffca67; --red:#ff647c;
+}
+* {box-sizing:border-box}
+body {
+  margin:0; background:radial-gradient(ellipse at top,#20203c,#090b16 65%);
+  color:var(--text); font-family:Inter,system-ui,Arial,sans-serif;
+  min-height:100vh;
+}
+button,input,select {font:inherit}
+button {cursor:pointer}
+header {
+  display:flex; justify-content:space-between; align-items:center;
+  padding:18px 5%; border-bottom:1px solid #ffffff12;
+}
+.logo {font-size:27px;font-weight:1000;letter-spacing:5px;color:white}
+.logo span {color:var(--purple)}
+.tagline {color:var(--muted);font-size:11px;letter-spacing:2px}
+main {max-width:1450px;margin:auto;padding:25px 3% 50px}
+h1 {font-size:clamp(27px,4vw,42px);margin:0 0 8px}
+.subtitle {color:var(--muted);margin:0 0 25px}
+.panel {
+  background:linear-gradient(145deg,#171c31,#101426);
+  border:1px solid #ffffff16;border-radius:18px;padding:20px;
+  box-shadow:0 12px 35px #0003;
+}
+.setup {max-width:620px;margin:45px auto}
+.field {display:flex;flex-direction:column;gap:8px;margin:15px 0}
+label {font-size:13px;color:var(--muted)}
+input,select {
+  background:#0b1020;border:1px solid #343d5b;color:white;
+  border-radius:10px;padding:12px;width:100%;
+}
+.primary {
+  border:0;border-radius:11px;padding:13px 20px;
+  color:white;font-weight:800;
+  background:linear-gradient(110deg,#7954ed,#a25cff);
+  box-shadow:0 5px 18px #7954ed44;
+}
+.primary:hover {filter:brightness(1.15)}
+.secondary {
+  border:1px solid #ffffff25;border-radius:10px;padding:10px 14px;
+  color:white;background:#ffffff0b;
+}
+.hidden {display:none!important}
+.game-layout {
+  display:grid;grid-template-columns:minmax(0,1fr) 310px;
+  gap:18px;align-items:start;
+}
+.board-panel {min-width:0}
+.board-top {
+  display:flex;justify-content:space-between;align-items:center;
+  gap:12px;margin-bottom:15px;flex-wrap:wrap;
+}
+.board {
+  display:grid;grid-template-columns:repeat(10,minmax(48px,1fr));
+  gap:5px;min-width:580px;
+}
+.board-scroll {overflow-x:auto;padding-bottom:8px}
+.tile {
+  aspect-ratio:1;position:relative;border-radius:8px;
+  background:linear-gradient(145deg,#29314b,#1b2238);
+  border:1px solid #ffffff13;display:flex;align-items:center;
+  justify-content:center;flex-direction:column;gap:1px;
+  font-size:clamp(9px,1vw,13px);color:#cbd2ee;
+}
+.tile.special {border:1px solid var(--tile-color);box-shadow:inset 0 0 12px color-mix(in srgb,var(--tile-color),transparent 78%)}
+.tile .emoji {font-size:clamp(13px,1.7vw,22px)}
+.tile .number {position:absolute;top:3px;left:4px;font-size:9px;color:#aab3d0}
+.tokens {display:flex;gap:2px;flex-wrap:wrap;justify-content:center}
+.token {
+  width:12px;height:12px;border-radius:50%;
+  border:2px solid white;box-shadow:0 0 8px #fff7;
+}
+.sidebar {display:flex;flex-direction:column;gap:14px}
+.players {display:flex;flex-direction:column;gap:9px}
+.player {
+  display:flex;align-items:center;gap:10px;padding:10px;
+  border-radius:10px;background:#ffffff08;border:1px solid transparent;
+}
+.player.active {border-color:var(--purple);background:#9167ff18}
+.dot {width:14px;height:14px;border-radius:50%;flex-shrink:0}
+.player-info {flex:1;min-width:0}
+.player-info strong {display:block;overflow:hidden;text-overflow:ellipsis}
+.player-info small {color:var(--muted)}
+.dice-area {display:flex;gap:12px;align-items:center;justify-content:center;margin:12px 0}
+.die {
+  width:60px;height:60px;border-radius:13px;
+  background:linear-gradient(145deg,#fff,#cfd6ed);
+  color:#171a2c;display:grid;place-items:center;
+  font-size:32px;font-weight:900;box-shadow:0 5px 16px #0005;
+}
+.die.rolling {animation:shake .15s infinite alternate}
+@keyframes shake {to{transform:rotate(9deg) scale(1.08)}}
+.turn-label {text-align:center;color:var(--muted);font-size:13px}
+.roll-btn {width:100%;margin-top:8px}
+.inventory {display:flex;flex-direction:column;gap:7px}
+.item {
+  display:flex;align-items:center;justify-content:space-between;
+  gap:8px;padding:9px;border-radius:9px;background:#ffffff09;
+  font-size:13px;
+}
+.item button {padding:6px 9px;font-size:11px}
+.log {height:180px;overflow:auto;display:flex;flex-direction:column;gap:8px}
+.log-entry {font-size:12px;color:#c4cbe1;border-bottom:1px solid #ffffff0d;padding-bottom:7px}
+.pill {font-size:11px;background:#9167ff25;color:#c9b8ff;padding:5px 9px;border-radius:30px}
+.status {color:var(--gold);font-size:13px;min-height:20px;text-align:center;margin-top:10px}
+.modal-back {
+  position:fixed;inset:0;background:#050711dd;z-index:10;
+  display:grid;place-items:center;padding:20px;
+}
+.modal {
+  width:min(440px,100%);background:#171c31;border:1px solid #ffffff24;
+  padding:26px;border-radius:20px;text-align:center;
+  box-shadow:0 20px 80px #0009;
+}
+.modal h2 {margin-top:0}
+.modal p {color:var(--muted);line-height:1.6}
+.modal .primary {margin-top:12px;width:100%}
+footer {text-align:center;color:#626c8c;font-size:11px;padding:25px}
+@media(max-width:850px) {
+  .game-layout {grid-template-columns:1fr}
+  .sidebar {display:grid;grid-template-columns:repeat(2,minmax(0,1fr))}
+  .sidebar .wide {grid-column:1/-1}
+}
+@media(max-width:520px) {
+  main {padding:18px 12px}
+  .sidebar {grid-template-columns:1fr}
+  .sidebar .wide {grid-column:auto}
+  .board {min-width:560px}
+  header {padding:15px}
+}
+</style>
+</head>
+<body>
+<header>
+  <div>
+    <div class="logo">CA<span>O</span>S</div>
+    <div class="tagline">LA SUERTE TE MUEVE. LA ESTRATEGIA TE SALVA.</div>
+  </div>
+  <span class="pill">EDICIÓN 1.0</span>
+</header>
+
+<main>
+<section id="setup" class="panel setup">
+  <h1>Bienvenido a CAOS</h1>
+  <p class="subtitle">Prepara a tus jugadores y comienza la carrera.</p>
+  <div class="field">
+    <label for="playerCount">Número de jugadores</label>
+    <select id="playerCount" onchange="renderNameFields()">
+      <option value="2">2 jugadores</option>
+      <option value="3">3 jugadores</option>
+      <option value="4">4 jugadores</option>
+      <option value="5">5 jugadores</option>
+      <option value="6">6 jugadores</option>
+    </select>
+  </div>
+  <div id="nameFields"></div>
+  <button class="primary" style="width:100%;margin-top:15px" onclick="startGame()">CREAR PARTIDA →</button>
+  <p style="font-size:11px;color:var(--muted);text-align:center;margin-top:18px">Modo local · De 2 a 6 jugadores · 150 casillas</p>
+</section>
+
+<section id="game" class="hidden">
+  <h1>La carrera ha comenzado</h1>
+  <p class="subtitle">Avanza, consigue objetos y llega primero a la meta.</p>
+  <div class="game-layout">
+    <div class="panel board-panel">
+      <div class="board-top">
+        <strong>🏁 TABLERO CAOS</strong>
+        <span class="pill">META · 150</span>
+      </div>
+      <div class="board-scroll">
+        <div class="board" id="board"></div>
+      </div>
+      <div class="status" id="status">¡Que comience el caos!</div>
+    </div>
+    <aside class="sidebar">
+      <div class="panel">
+        <h3 style="margin-top:0">👥 Jugadores</h3>
+        <div class="players" id="players"></div>
+      </div>
+      <div class="panel">
+        <h3 style="margin-top:0">🎲 Lanzamiento</h3>
+        <div class="turn-label" id="turnLabel">Turno de...</div>
+        <div class="dice-area">
+          <div class="die" id="die1">⚄</div>
+          <div class="die" id="die2">⚄</div>
+        </div>
+        <button class="primary roll-btn" id="rollBtn" onclick="rollDice()">LANZAR DADOS</button>
+        <button class="secondary roll-btn" onclick="newGame()">Nueva partida</button>
+      </div>
+      <div class="panel">
+        <h3 style="margin-top:0">🎒 Inventario</h3>
+        <div class="inventory" id="inventory"></div>
+      </div>
+      <div class="panel wide">
+        <h3 style="margin-top:0">📜 Registro de partida</h3>
+        <div class="log" id="log"></div>
+      </div>
+    </aside>
+  </div>
+</section>
+</main>
+<footer>CAOS · Juego de mesa digital · Hecho para jugar juntos</footer>
+
+<div id="modalBack" class="modal-back hidden">
+  <div class="modal">
+    <h2 id="modalTitle">CAOS</h2>
+    <p id="modalText"></p>
+    <button class="primary" id="modalButton" onclick="closeModal()">CONTINUAR</button>
+  </div>
+</div>
+
+<script>
+const COLORS=["#ff526d","#36b9ff","#4ddd91","#ffca55","#b18aff","#ff914d"];
+const ITEMS={
+ shield:{name:"Escudo",emoji:"🛡️",description:"Bloquea una trampa automáticamente."},
+ turbo:{name:"Turbo",emoji:"⚡",description:"Avanza 5 casillas adicionales."},
+ swap:{name:"Intercambio",emoji:"🔄",description:"Intercambia tu posición con un rival."},
+ freeze:{name:"Congelador",emoji:"❄️",description:"Congela el siguiente turno de un rival."},
+ golden:{name:"Dado dorado",emoji:"🎲",description:"Añade 6 casillas a tu próximo movimiento."}
+};
+let players=[],turn=0,finished=false,busy=false,tiles={},pendingBonus=0;
+let lastRoll=0;
+
+function renderNameFields(){
+  const count=+document.getElementById("playerCount").value;
+  const box=document.getElementById("nameFields");
+  box.innerHTML="";
+  for(let i=0;i<count;i++){
+    box.innerHTML+=`<div class="field"><label>Jugador ${i+1}</label><input id="name${i}" maxlength="16" placeholder="Jugador ${i+1}" value="${i===0?"Jugador 1":""}"></div>`;
+  }
+}
+renderNameFields();
+
+function startGame(){
+  const count=+document.getElementById("playerCount").value;
+  players=[];
+  for(let i=0;i<count;i++){
+    const name=document.getElementById("name"+i).value.trim()||"Jugador "+(i+1);
+    players.push({name,color:COLORS[i],pos:0,items:[],frozen:false});
+  }
+  turn=Math.floor(Math.random()*players.length);
+  finished=false;busy=false;pendingBonus=0;
+  createTiles();
+  document.getElementById("setup").classList.add("hidden");
+  document.getElementById("game").classList.remove("hidden");
+  document.getElementById("log").innerHTML="";
+  addLog("🎮 ¡La partida de CAOS ha comenzado!");
+  renderAll();
+  setStatus("Comienza "+players[turn].name+"!");
+}
+
+function createTiles(){
+  const types=[
+    ["boost",14],["trap",14],["treasure",14],["shield",10],
+    ["portal",10],["chaos",14],["duel",10],["back",14]
+  ];
+  let positions=Array.from({length:140},(_,i)=>i+5);
+  for(let i=positions.length-1;i>0;i--){
+    const j=Math.floor(Math.random()*(i+1));
+    [positions[i],positions[j]]=[positions[j],positions[i]];
+  }
+  tiles={};
+  let index=0;
+  types.forEach(([type,amount])=>{
+    for(let i=0;i<amount;i++)tiles[positions[index++]]=type;
+  });
+}
+const TILE_INFO={
+  boost:["🚀","Impulso","#eabb45"],trap:["🕳️","Trampa","#ff647c"],
+  treasure:["🎁","Tesoro","#ffca67"],shield:["🛡️","Escudo","#35b9ed"],
+  portal:["🌀","Portal","#a17aff"],chaos:["⚡","Caos","#d078ff"],
+  duel:["⚔️","Duelo","#ff83aa"],back:["↩️","Retroceso","#9aa6c6"]
+};
+
+function renderBoard(){
+  const board=document.getElementById("board");
+  board.innerHTML="";
+  for(let row=14;row>=0;row--){
+    for(let col=0;col<10;col++){
+      const actualRow=14-row;
+      const position=actualRow%2===0
+        ? actualRow*10+col+1
+        : actualRow*10+(10-col);
+      const type=tiles[position];
+      const info=TILE_INFO[type];
+      const tile=document.createElement("div");
+      tile.className="tile"+(type?" special":"");
+      if(info)tile.style.setProperty("--tile-color",info[2]);
+      const tokens=players.filter(p=>p.pos===position)
+        .map(p=>`<span class="token" style="background:${p.color}" title="${escapeHTML(p.name)}"></span>`).join("");
+      tile.innerHTML=`<span class="number">${position}</span>
+        <span class="emoji">${info?info[0]:""}</span>
+        <span>${tokens?`<span class="tokens">${tokens}</span>`:""}</span>`;
+      tile.title=info?info[1]:"Casilla "+position;
+      board.appendChild(tile);
+    }
+  }
+}
+function renderPlayers(){
+  document.getElementById("players").innerHTML=players.map((p,i)=>`
+    <div class="player ${i===turn&&!finished?"active":""}">
+      <span class="dot" style="background:${p.color}"></span>
+      <div class="player-info"><strong>${escapeHTML(p.name)}</strong>
+      <small>${p.pos===0?"Salida": "Casilla "+p.pos} ${p.frozen?" · ❄️ Congelado":""}</small></div>
+      ${i===turn&&!finished?'<span>▶</span>':""}
+    </div>`).join("");
+  document.getElementById("turnLabel").textContent=finished?"Partida terminada":"Turno de "+players[turn].name;
+}
+function renderInventory(){
+  const p=players[turn];
+  const box=document.getElementById("inventory");
+  if(!p||!p.items.length){box.innerHTML='<small style="color:var(--muted)">No tienes objetos todavía.</small>';return}
+  box.innerHTML=p.items.map((id,index)=>`
+    <div class="item"><span>${ITEMS[id].emoji} ${ITEMS[id].name}</span>
+    <button class="secondary" onclick="useItem(${index})">Usar</button></div>`).join("");
+}
+function renderAll(){renderBoard();renderPlayers();renderInventory();document.getElementById("rollBtn").disabled=finished||busy;}
+function addLog(message){
+  const log=document.getElementById("log");
+  const entry=document.createElement("div");
+  entry.className="log-entry";entry.textContent=message;
+  log.prepend(entry);
+}
+function setStatus(text){document.getElementById("status").textContent=text;}
+function escapeHTML(s){return String(s).replace(/[&<>"']/g,c=>({"&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;","'":"&#39;"}[c]));}
+
+function showModal(title,text,callback){
+  document.getElementById("modalTitle").textContent=title;
+  document.getElementById("modalText").textContent=text;
+  document.getElementById("modalBack").classList.remove("hidden");
+  document.getElementById("modalButton").onclick=()=>{
+    document.getElementById("modalBack").classList.add("hidden");
+    document.getElementById("modalButton").onclick=closeModal;
+    if(callback)callback();
+  };
+}
+function closeModal(){document.getElementById("modalBack").classList.add("hidden");}
+function addItem(p,id){
+  if(p.items.length>=3){
+    showModal("Inventario lleno","Tienes tres objetos. No puedes recoger "+ITEMS[id].name+".");
+    return false;
+  }
+  p.items.push(id);
+  addLog(p.name+" consiguió "+ITEMS[id].emoji+" "+ITEMS[id].name+".");
+  return true;
+}
+
+function useItem(index){
+  if(busy||finished)return;
+  const p=players[turn],id=p.items[index];
+  if(!id)return;
+  if(id==="shield"){
+    showModal("Escudo 🛡️","El escudo se activa automáticamente cuando caigas en una trampa. No necesitas usarlo manualmente.");
+    return;
+  }
+  if(id==="turbo"||id==="golden"){
+    pendingBonus+=id==="turbo"?5:6;
+    p.items.splice(index,1);
+    addLog(p.name+" activó "+ITEMS[id].name+".");
+    setStatus("Bonus preparado: +"+pendingBonus+" casillas.");
+  } else if(id==="swap"||id==="freeze"){
+    const targets=players.map((x,i)=>({x,i})).filter(o=>o.i!==turn);
+    const target=targets[Math.floor(Math.random()*targets.length)];
+    if(id==="swap"){
+      [p.pos,target.x.pos]=[target.x.pos,p.pos];
+      addLog(p.name+" intercambió posiciones con "+target.x.name+".");
+      showModal("¡Intercambio! 🔄","Has intercambiado posiciones con "+target.x.name+".");
+    } else {
+      target.x.frozen=true;
+      addLog(p.name+" congeló a "+target.x.name+".");
+      showModal("¡Rival congelado! ❄️",target.x.name+" perderá su próximo turno.");
+    }
+    p.items.splice(index,1);
+  }
+  renderAll();
+}
+
+function rollDice(){
+  if(busy||finished)return;
+  const p=players[turn];
+  if(p.frozen){
+    p.frozen=false;
+    addLog(p.name+" perdió su turno por congelación.");
+    showModal("Turno congelado ❄️",p.name+" pierde este turno.",nextTurn);
+    return;
+  }
+  busy=true;document.getElementById("rollBtn").disabled=true;
+  const d1=document.getElementById("die1"),d2=document.getElementById("die2");
+  d1.classList.add("rolling");d2.classList.add("rolling");
+  let ticks=0;
+  const timer=setInterval(()=>{
+    d1.textContent=1+Math.floor(Math.random()*6);
+    d2.textContent=1+Math.floor(Math.random()*6);
+    ticks++;
+    if(ticks>=10){
+      clearInterval(timer);d1.classList.remove("rolling");d2.classList.remove("rolling");
+      const a=1+Math.floor(Math.random()*6),b=1+Math.floor(Math.random()*6);
+      d1.textContent=a;d2.textContent=b;
+      const total=a+b+pendingBonus;pendingBonus=0;
+      lastRoll=total;
+      const destination=p.pos+total;
+      addLog(p.name+" lanzó "+a+" + "+b+(total>a+b?" + bonus":"")+" = "+total+".");
+      if(destination>150){
+        setStatus("Necesitas llegar exactamente a 150. Te quedas donde estás.");
+        addLog(p.name+" se pasó de la meta y no avanzó.");
+        finishTurn();
+      }else{
+        p.pos=destination;
+        setStatus(p.name+" avanzó hasta la casilla "+p.pos+".");
+        if(p.pos===150){winGame(p);return}
+        renderAll();
+        setTimeout(()=>resolveTile(p),350);
+      }
+    }
+  },75);
+}
+
+function resolveTile(p){
+  const type=tiles[p.pos];
+  if(!type){finishTurn();return}
+  switch(type){
+    case "boost":
+      p.pos=Math.min(150,p.pos+3);
+      showModal("¡IMPULSO! 🚀",p.name+" avanza 3 casillas adicionales. Ahora está en la "+p.pos+".");
+      addLog(p.name+" recibió un impulso.");
+      break;
+    case "trap":{
+      const shield=p.items.indexOf("shield");
+      if(shield!==-1){
+        p.items.splice(shield,1);
+        showModal("¡Escudo activado! 🛡️","Tu escudo bloqueó la trampa.");
+        addLog(p.name+" bloqueó una trampa con su escudo.");
+      }else{
+        p.pos=Math.max(0,p.pos-4);
+        showModal("¡TRAMPA! 🕳️",p.name+" retrocede 4 casillas. Está en la "+p.pos+".");
+        addLog(p.name+" cayó en una trampa.");
+      }
+      break;
+    }
+    case "treasure":{
+      const pool=["turbo","swap","freeze","golden","shield"];
+      const item=pool[Math.floor(Math.random()*pool.length)];
+      const gained=addItem(p,item);
+      showModal("¡TESORO! 🎁",gained?"Encontraste "+ITEMS[item].emoji+" "+ITEMS[item].name+"." :"Tu inventario está lleno.");
+      break;
+    }
+    case "shield":
+      if(addItem(p,"shield"))showModal("¡ESCUDO! 🛡️","Has conseguido protección contra una trampa.");
+      break;
+    case "portal":{
+      const old=p.pos;
+      const destinations=[20,45,75,105,130,140].filter(n=>n!==old);
+      const dest=destinations[Math.floor(Math.random()*destinations.length)];
+      p.pos=dest;
+      showModal("¡PORTAL! 🌀","Has viajado desde la casilla "+old+" hasta la "+dest+".");
+      addLog(p.name+" utilizó un portal.");
+      break;
+    }
+    case "chaos":{
+      const events=[
+        ()=>{p.pos=Math.max(0,p.pos-5);return "¡Retrocedes 5 casillas!";},
+        ()=>{p.pos=Math.min(149,p.pos+5);return "¡Avanzas 5 casillas!";},
+        ()=>{const ok=addItem(p,"turbo");return ok?"¡Ganaste un turbo!":"Inventario lleno: no recibes objeto.";},
+        ()=>{p.items=[];return "¡Pierdes todos tus objetos!";},
+        ()=>{const rival=players.filter(x=>x!==p).sort((a,b)=>a.pos-b.pos)[0];[p.pos,rival.pos]=[rival.pos,p.pos];return "¡Intercambias posición con "+rival.name+"!";}
+      ];
+      const message=events[Math.floor(Math.random()*events.length)]();
+      showModal("¡CAOS TOTAL! ⚡",message);
+      addLog(p.name+" activó CAOS: "+message);
+      break;
+    }
+    case "duel":{
+      const rivals=players.filter(x=>x!==p);
+      const rival=rivals[Math.floor(Math.random()*rivals.length)];
+      const a=1+Math.floor(Math.random()*6),b=1+Math.floor(Math.random()*6);
+      if(a>=b){
+        const ok=addItem(p,"turbo");
+        showModal("¡GANASTE EL DUELO! ⚔️",p.name+" sacó "+a+" y "+rival.name+" sacó "+b+". "+(ok?"Recibes un turbo.":"Pero tu inventario está lleno."));
+      }else{
+        rival.pos=Math.max(0,rival.pos-2);
+        showModal("¡PERDISTE EL DUELO! ⚔️",p.name+" sacó "+a+" y "+rival.name+" sacó "+b+". Tu rival gana y tú retrocedes 2 posiciones.");
+      }
+      addLog(p.name+" disputó un duelo contra "+rival.name+".");
+      break;
+    }
+    case "back":
+      p.pos=Math.max(0,p.pos-2);
+      showModal("RETROCESO ↩️",p.name+" retrocede 2 casillas.");
+      addLog(p.name+" retrocedió 2 casillas.");
+      break;
+  }
+  renderAll();
+  if(p.pos===150){winGame(p);return}
+  if(!document.getElementById("modalBack").classList.contains("hidden")){
+    const old=document.getElementById("modalButton").onclick;
+    document.getElementById("modalButton").onclick=()=>{
+      closeModal();document.getElementById("modalButton").onclick=closeModal;
+      finishTurn();
+    };
+  }else finishTurn();
+}
+
+function finishTurn(){
+  if(finished)return;
+  busy=false;
+  nextTurn();
+}
+function nextTurn(){
+  if(finished)return;
+  turn=(turn+1)%players.length;
+  renderAll();
+  setStatus("Turno de "+players[turn].name+".");
+}
+function winGame(p){
+  finished=true;busy=false;
+  renderAll();
+  addLog("🏆 "+p.name+" ganó la partida.");
+  showModal("🏆 ¡TENEMOS GANADOR!",p.name+" ha conquistado CAOS y llegó exactamente a la casilla 150.",()=>{
+    document.getElementById("game").classList.add("hidden");
+    document.getElementById("setup").classList.remove("hidden");
+  });
+}
+function newGame(){
+  if(confirm("¿Quieres terminar esta partida y comenzar otra?")){
+    document.getElementById("game").classList.add("hidden");
+    document.getElementById("setup").classList.remove("hidden");
+  }
+}
+</script>
+</body>
+</html>
+
