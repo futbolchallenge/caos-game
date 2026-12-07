@@ -264,7 +264,7 @@ freeze:{name:"Congelador",emoji:"❄️"},
 golden:{name:"Dado dorado",emoji:"🎲"}
 };
 
-let players=[],turn=0,finished=false,busy=false,tiles={},pendingBonus=0;
+let players=[],turn=0,finished=false,busy=false,tiles={},pendingBonus=0,gameLog=[];
 
 // Configuración pública del proyecto Supabase (publishable key).
 const SUPABASE_URL="https://htpekqznijxdiyrvpfnp.supabase.co";
@@ -323,18 +323,20 @@ async function startOnlineGame(){
  try{
  const {error}=await sb.rpc("start_game",{p_room_id:onlineRoom.id});if(error)throw error;
  const {data:list,error:e}=await sb.from("room_players").select("player_name,player_order,user_id").eq("room_id",onlineRoom.id).order("player_order");if(e)throw e;
- players=list.map((p,i)=>({name:p.player_name,color:COLORS[i],pos:0,items:[],frozen:false,user_id:p.user_id}));turn=0;finished=false;busy=false;pendingBonus=0;createTiles();
+ players=list.map((p,i)=>({name:p.player_name,color:COLORS[i],pos:0,items:[],frozen:false,user_id:p.user_id}));turn=0;finished=false;busy=false;pendingBonus=0;gameLog=[];createTiles();
  const state=buildOnlineState();const {error:saveError}=await sb.rpc("save_room_state",{p_room_id:onlineRoom.id,p_game_state:state,p_finish_turn:false});if(saveError)throw saveError;
  launchGameUI();
  }catch(e){onlineError(e);}
 }
-function buildOnlineState(){return {players:players.map(p=>({name:p.name,color:p.color,pos:p.pos,items:p.items,frozen:p.frozen,user_id:p.user_id})),turn,tiles,pendingBonus,finished,die1:document.getElementById("die1").textContent,die2:document.getElementById("die2").textContent};}
-function launchGameUI(){hideScreens();document.getElementById("game").classList.remove("hidden");document.getElementById("log").innerHTML="";renderAll();setStatus("Partida online · turno de "+players[turn].name);}
+function buildOnlineState(){return {players:players.map(p=>({name:p.name,color:p.color,pos:p.pos,items:p.items,frozen:p.frozen,user_id:p.user_id})),turn,tiles,pendingBonus,finished,gameLog,die1:document.getElementById("die1").textContent,die2:document.getElementById("die2").textContent};}
+function launchGameUI(){hideScreens();document.getElementById("game").classList.remove("hidden");renderLog();renderAll();setStatus("Partida online · turno de "+players[turn].name);}
 function applyOnlineState(state){
  if(!state||!Array.isArray(state.players))return;
- syncingRemote=true;players=state.players;turn=state.turn||0;tiles=state.tiles||{};pendingBonus=state.pendingBonus||0;finished=!!state.finished;
+ syncingRemote=true;players=state.players;turn=Number.isInteger(state.turn)?state.turn:0;tiles=state.tiles||{};pendingBonus=state.pendingBonus||0;finished=!!state.finished;busy=false;
+ gameLog=Array.isArray(state.gameLog)?state.gameLog:gameLog;
  document.getElementById("die1").textContent=state.die1||"⚄";document.getElementById("die2").textContent=state.die2||"⚄";
  if(document.getElementById("lobby").classList.contains("hidden")===false)launchGameUI();
+ renderLog();
  renderAll();setStatus("Partida online · turno de "+(players[turn]?.name||"jugador"));syncingRemote=false;
 }
 async function syncOnlineTurn(){
@@ -342,8 +344,9 @@ async function syncOnlineTurn(){
  const state=buildOnlineState();
  state.turn=(turn+1)%players.length;
  const {error}=await sb.rpc("save_room_state",{p_room_id:onlineRoom.id,p_game_state:state,p_finish_turn:true});
- if(error){onlineError(error);busy=false;return;}
- turn=(turn+1)%players.length;renderAll();
+ if(error){onlineError(error);busy=false;renderAll();return;}
+ turn=(turn+1)%players.length;busy=false;renderAll();
+ setStatus("Partida online · turno de "+players[turn].name+".");
 }
 async function leaveOnlineRoom(){
  if(onlineChannel){await sb.removeChannel(onlineChannel);onlineChannel=null;}
@@ -470,7 +473,7 @@ back:["↩️","Retroceso","#9aa6c6"]
 function startGame(){
 onlineMode=false;
 const count=+document.getElementById("playerCount").value;
-players=[];
+players=[];gameLog=[];
 for(let i=0;i<count;i++){
 const name=document.getElementById("name"+i).value.trim()||"Jugador "+(i+1);
 players.push({name,color:COLORS[i],pos:0,items:[],frozen:false});
@@ -480,7 +483,7 @@ finished=false;busy=false;pendingBonus=0;
 createTiles();
 hideScreens();
 document.getElementById("game").classList.remove("hidden");
-document.getElementById("log").innerHTML="";
+gameLog=[];renderLog();
 document.getElementById("die1").textContent="⚄";
 document.getElementById("die2").textContent="⚄";
 addLog("🎮 ¡La partida de CAOS ha comenzado!");
@@ -539,11 +542,14 @@ renderBoard();renderPlayers();renderInventory();
 document.getElementById("rollBtn").disabled=finished||busy||(onlineMode&&players[turn]?.user_id!==onlineUser?.id);
 }
 
-function addLog(message){
+function renderLog(){
 const log=document.getElementById("log");
-const entry=document.createElement("div");
-entry.className="log-entry";entry.textContent=message;
-log.prepend(entry);
+log.innerHTML=gameLog.map(message=>`<div class="log-entry">${escapeHTML(message)}</div>`).join("");
+}
+function addLog(message){
+gameLog.unshift(String(message));
+gameLog=gameLog.slice(0,100);
+renderLog();
 }
 function setStatus(text){document.getElementById("status").textContent=text;}
 function escapeHTML(s){
