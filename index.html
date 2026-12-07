@@ -79,8 +79,8 @@ font-size:clamp(9px,1vw,13px);color:#cbd2ee
 .tile.special{border:1px solid var(--tile-color)}
 .tile .emoji{font-size:clamp(13px,1.7vw,22px)}
 .tile .number{position:absolute;top:3px;left:4px;font-size:9px;color:#aab3d0}
-.tokens{display:flex;gap:2px;flex-wrap:wrap;justify-content:center}
-.token{width:12px;height:12px;border-radius:50%;border:2px solid white;box-shadow:0 0 8px #fff7}
+.tokens{display:flex;gap:2px;flex-wrap:wrap;justify-content:center;max-width:56px;position:relative;z-index:2}
+.token{width:16px;height:16px;flex:0 0 16px;border-radius:50%;border:2px solid #fff;display:grid;place-items:center;color:#fff;font-size:9px;font-weight:900;line-height:1;text-shadow:0 1px 2px #000;box-shadow:0 0 0 1px #090b16,0 0 9px var(--token-color)}
 .sidebar{display:flex;flex-direction:column;gap:14px}
 .players{display:flex;flex-direction:column;gap:9px}
 .player{
@@ -170,11 +170,12 @@ header{padding:15px}
 <button class="primary" onclick="showOnlineSetup()">🌐 JUGAR ONLINE</button>
 <button class="secondary" onclick="showRules()">📖 CÓMO JUGAR</button>
 </div>
-<p class="online-note" style="text-align:center;margin-top:18px">De 2 a 6 jugadores · 150 casillas</p>
+<p class="online-note" style="text-align:center;margin-top:18px">De 2 a 6 jugadores · tableros de 50 a 250 casillas</p>
 </section>
 <section id="localSetup" class="panel setup hidden">
 <h1>Partida local</h1><p class="subtitle">Prepara a tus jugadores y comienza la carrera.</p>
 <div class="field"><label for="playerCount">Número de jugadores</label><select id="playerCount" onchange="renderNameFields()"><option value="2">2 jugadores</option><option value="3">3 jugadores</option><option value="4">4 jugadores</option><option value="5">5 jugadores</option><option value="6">6 jugadores</option></select></div>
+<div class="field"><label for="localBoardSize">Cantidad de casillas</label><select id="localBoardSize"><option value="50">50 casillas · partida corta</option><option value="100">100 casillas · partida media</option><option value="150" selected>150 casillas · clásica</option><option value="200">200 casillas · partida larga</option><option value="250">250 casillas · desafío</option></select></div>
 <div id="nameFields"></div>
 <button class="primary" style="width:100%;margin-top:15px" onclick="startGame()">CREAR PARTIDA →</button>
 <button class="secondary" style="width:100%;margin-top:10px" onclick="backHome()">← VOLVER</button>
@@ -183,6 +184,7 @@ header{padding:15px}
 <h1>Jugar online</h1><p class="subtitle">Crea una sala o entra con el código de un amigo.</p>
 <div class="field"><label for="onlineName">Tu nombre</label><input id="onlineName" maxlength="16" placeholder="Tu nombre"></div>
 <div class="field"><label for="onlineMax">Máximo de jugadores (si creas sala)</label><select id="onlineMax"><option value="2">2 jugadores</option><option value="3">3 jugadores</option><option value="4">4 jugadores</option><option value="5">5 jugadores</option><option value="6" selected>6 jugadores</option></select></div>
+<div class="field"><label for="onlineBoardSize">Cantidad de casillas (la elige quien crea la sala)</label><select id="onlineBoardSize"><option value="50">50 casillas · partida corta</option><option value="100">100 casillas · partida media</option><option value="150" selected>150 casillas · clásica</option><option value="200">200 casillas · partida larga</option><option value="250">250 casillas · desafío</option></select></div>
 <button class="primary" style="width:100%" onclick="createOnlineRoom()">CREAR SALA</button>
 <div class="field"><label for="joinCode">Código de sala</label><input id="joinCode" maxlength="6" placeholder="Ej. A1B2C3" style="text-transform:uppercase"></div>
 <button class="secondary" style="width:100%" onclick="joinOnlineRoom()">UNIRME A UNA SALA</button>
@@ -206,7 +208,7 @@ header{padding:15px}
 <div class="panel board-panel">
 <div class="board-top">
 <strong>🏁 TABLERO CAOS</strong>
-<span class="pill">META · 150</span>
+<span class="pill" id="boardMeta">META · 150</span>
 </div>
 <div class="board-scroll"><div class="board" id="board"></div></div>
 <div class="status" id="status">¡Que comience el caos!</div>
@@ -264,7 +266,7 @@ freeze:{name:"Congelador",emoji:"❄️"},
 golden:{name:"Dado dorado",emoji:"🎲"}
 };
 
-let players=[],turn=0,finished=false,busy=false,tiles={},pendingBonus=0,gameLog=[];
+let players=[],turn=0,finished=false,busy=false,tiles={},pendingBonus=0,gameLog=[],boardSize=150; 
 
 // Configuración pública del proyecto Supabase (publishable key).
 const SUPABASE_URL="https://htpekqznijxdiyrvpfnp.supabase.co";
@@ -285,7 +287,7 @@ function onlineError(err){console.error(err);alert("No se pudo completar la acci
 async function createOnlineRoom(){
  try{
  const name=document.getElementById("onlineName").value.trim();if(!name)throw new Error("Escribe tu nombre.");
- await ensureAnonymousSession();onlineMaxPlayers=Number(document.getElementById("onlineMax").value);
+ await ensureAnonymousSession();onlineMaxPlayers=Number(document.getElementById("onlineMax").value);boardSize=Number(document.getElementById("onlineBoardSize").value);
  const {data,error}=await sb.rpc("create_room",{p_player_name:name,p_max_players:onlineMaxPlayers});if(error)throw error;
  const row=Array.isArray(data)?data[0]:data;await enterLobby(row.created_room_id,row.created_room_code,1,true);
  }catch(e){onlineError(e);}
@@ -328,12 +330,12 @@ async function startOnlineGame(){
  launchGameUI();
  }catch(e){onlineError(e);}
 }
-function buildOnlineState(){return {players:players.map(p=>({name:p.name,color:p.color,pos:p.pos,items:p.items,frozen:p.frozen,user_id:p.user_id})),turn,tiles,pendingBonus,finished,gameLog,die1:document.getElementById("die1").textContent,die2:document.getElementById("die2").textContent};}
+function buildOnlineState(){return {players:players.map(p=>({name:p.name,color:p.color,pos:p.pos,items:p.items,frozen:p.frozen,user_id:p.user_id})),turn,tiles,pendingBonus,finished,gameLog,boardSize,die1:document.getElementById("die1").textContent,die2:document.getElementById("die2").textContent};}
 function launchGameUI(){hideScreens();document.getElementById("game").classList.remove("hidden");renderLog();renderAll();setStatus("Partida online · turno de "+players[turn].name);}
 function applyOnlineState(state){
  if(!state||!Array.isArray(state.players))return;
  syncingRemote=true;players=state.players;turn=Number.isInteger(state.turn)?state.turn:0;tiles=state.tiles||{};pendingBonus=state.pendingBonus||0;finished=!!state.finished;busy=false;
- gameLog=Array.isArray(state.gameLog)?state.gameLog:gameLog;
+ gameLog=Array.isArray(state.gameLog)?state.gameLog:gameLog;boardSize=Number(state.boardSize)||150;
  document.getElementById("die1").textContent=state.die1||"⚄";document.getElementById("die2").textContent=state.die2||"⚄";
  if(document.getElementById("lobby").classList.contains("hidden")===false)launchGameUI();
  renderLog();
@@ -371,14 +373,14 @@ function showRules(){
 const content=`
 <div class="rules-content">
 <p><b>🎯 OBJETIVO</b><br>
-Sé el primero en llegar exactamente a la casilla 150.</p>
+Sé el primero en llegar exactamente a la última casilla del tablero.</p>
 
 <h3>🎲 MOVIMIENTO</h3>
 <ul>
 <li>Participan de 2 a 6 jugadores.</li>
 <li>Cada jugador lanza dos dados de seis caras.</li>
 <li>Se suman los resultados y se avanza esa cantidad.</li>
-<li>Si superas la casilla 150, permaneces en tu posición.</li>
+<li>Si superas la meta, permaneces en tu posición.</li>
 <li>Los turnos avanzan en orden.</li>
 </ul>
 
@@ -408,7 +410,7 @@ Sé el primero en llegar exactamente a la casilla 150.</p>
 <li>Los efectos de las casillas no se encadenan.</li>
 <li>Ningún efecto puede llevarte por debajo de la salida.</li>
 <li>Si un movimiento adicional supera la meta, no avanzas con ese movimiento.</li>
-<li>Gana quien llegue exactamente a la casilla 150.</li>
+<li>Gana quien llegue exactamente a la meta.</li>
 </ul>
 
 <h3>🏆 ¡A JUGAR!</h3>
@@ -443,18 +445,29 @@ if(callback)callback();
 }
 
 function createTiles(){
-const types=[
+const weights=[
 ["boost",14],["trap",14],["treasure",14],["shield",10],
 ["portal",10],["chaos",14],["duel",10],["back",14]
 ];
-let positions=Array.from({length:140},(_,i)=>i+5);
+const available=boardSize-10;
+const specialTotal=Math.round(available*(100/140));
+const totalWeight=weights.reduce((sum,item)=>sum+item[1],0);
+const amounts=weights.map(([type,weight])=>({
+type,
+amount:Math.floor(specialTotal*weight/totalWeight),
+remainder:(specialTotal*weight/totalWeight)%1
+}));
+let assigned=amounts.reduce((sum,item)=>sum+item.amount,0);
+amounts.sort((a,b)=>b.remainder-a.remainder);
+for(let i=0;i<specialTotal-assigned;i++)amounts[i].amount++;
+let positions=Array.from({length:available},(_,i)=>i+5);
 for(let i=positions.length-1;i>0;i--){
 const j=Math.floor(Math.random()*(i+1));
 [positions[i],positions[j]]=[positions[j],positions[i]];
 }
 tiles={};
 let index=0;
-types.forEach(([type,amount])=>{
+amounts.forEach(({type,amount})=>{
 for(let i=0;i<amount;i++)tiles[positions[index++]]=type;
 });
 }
@@ -473,6 +486,7 @@ back:["↩️","Retroceso","#9aa6c6"]
 function startGame(){
 onlineMode=false;
 const count=+document.getElementById("playerCount").value;
+boardSize=Number(document.getElementById("localBoardSize").value)||150;
 players=[];gameLog=[];
 for(let i=0;i<count;i++){
 const name=document.getElementById("name"+i).value.trim()||"Jugador "+(i+1);
@@ -494,25 +508,31 @@ setStatus("¡Comienza "+players[turn].name+"!");
 function renderBoard(){
 const board=document.getElementById("board");
 board.innerHTML="";
-for(let row=14;row>=0;row--){
-for(let col=0;col<10;col++){
-const actualRow=14-row;
-const position=actualRow%2===0
-?actualRow*10+col+1
-:actualRow*10+(10-col);
+const rows=Math.ceil(boardSize/10);
+for(let row=rows-1;row>=0;row--){
+const first=row*10+1;
+const last=Math.min(boardSize,(row+1)*10);
+const positions=[];
+if(row%2===0){
+for(let position=first;position<=last;position++)positions.push(position);
+}else{
+for(let position=last;position>=first;position--)positions.push(position);
+}
+positions.forEach(position=>{
 const type=tiles[position],info=TILE_INFO[type];
 const tile=document.createElement("div");
 tile.className="tile"+(type?" special":"");
 if(info)tile.style.setProperty("--tile-color",info[2]);
-const tokens=players.filter(p=>p.pos===position)
-.map(p=>`<span class="token" style="background:${p.color}" title="${escapeHTML(p.name)}"></span>`).join("");
+const tokens=players.map((p,i)=>({p,i})).filter(({p})=>p.pos===position)
+.map(({p,i})=>`<span class="token" style="background:${p.color};--token-color:${p.color}" title="${escapeHTML(p.name)}">${i+1}</span>`).join("");
 tile.innerHTML=`<span class="number">${position}</span>
 <span class="emoji">${info?info[0]:""}</span>
 <span>${tokens?`<span class="tokens">${tokens}</span>`:""}</span>`;
 tile.title=info?info[1]:"Casilla "+position;
 board.appendChild(tile);
+});
 }
-}
+document.getElementById("boardMeta").textContent="META · "+boardSize;
 }
 
 function renderPlayers(){
@@ -603,7 +623,7 @@ renderAll();
 }
 
 function canMove(p,amount){
-return p.pos+amount<=150;
+return p.pos+amount<=boardSize;
 }
 
 function rollDice(){
@@ -642,7 +662,7 @@ finishTurn();
 p.pos+=total;
 setStatus(p.name+" avanzó hasta la casilla "+p.pos+".");
 renderAll();
-if(p.pos===150){winGame(p);return;}
+if(p.pos===boardSize){winGame(p);return;}
 setTimeout(()=>resolveTile(p),350);
 }
 }
@@ -691,7 +711,7 @@ break;
 
 case "portal":{
 const old=p.pos;
-const destinations=[20,45,75,105,130,140].filter(n=>n!==old);
+const destinations=[20,45,75,105,130,140].map(n=>Math.max(2,Math.min(boardSize-1,Math.round(n*boardSize/150)))).filter((n,i,a)=>n!==old&&a.indexOf(n)===i);
 const dest=destinations[Math.floor(Math.random()*destinations.length)];
 p.pos=dest;
 showModal("¡PORTAL! 🌀","Has viajado desde la casilla "+old+" hasta la "+dest+".");
@@ -735,7 +755,7 @@ addLog(p.name+" retrocedió 2 casillas.");
 break;
 }
 renderAll();
-if(p.pos===150){winGame(p);return;}
+if(p.pos===boardSize){winGame(p);return;}
 const button=document.getElementById("modalButton");
 button.onclick=()=>{
 closeModal();
@@ -762,7 +782,7 @@ function winGame(p){
 finished=true;busy=false;
 renderAll();
 addLog("🏆 "+p.name+" ganó la partida.");
-showModal("🏆 ¡TENEMOS GANADOR!",p.name+" ha conquistado CAOS y llegó exactamente a la casilla 150.",()=>{
+showModal("🏆 ¡TENEMOS GANADOR!",p.name+" ha conquistado CAOS y llegó exactamente a la casilla "+boardSize+".",()=>{
 if(onlineMode){leaveOnlineRoom();return;}
 document.getElementById("game").classList.add("hidden");
 backHome();
