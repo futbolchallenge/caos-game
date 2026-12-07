@@ -51,6 +51,13 @@ border:1px solid #ffffff25;border-radius:10px;padding:10px 14px;
 color:white;background:#ffffff0b
 }
 .hidden{display:none!important}
+.menu-actions{display:grid;gap:10px;margin-top:18px}
+.online-panel{max-width:620px;margin:30px auto}
+.room-code{font-size:30px;letter-spacing:7px;font-weight:900;color:var(--gold);padding:12px;background:#080d1c;border-radius:12px;text-align:center}
+.lobby-list{display:grid;gap:8px;margin:15px 0}
+.lobby-player{padding:11px;background:#ffffff0a;border:1px solid #ffffff16;border-radius:10px;display:flex;justify-content:space-between}
+.online-note{font-size:12px;color:var(--muted);line-height:1.5}
+
 .game-layout{
 display:grid;grid-template-columns:minmax(0,1fr) 310px;
 gap:18px;align-items:start
@@ -142,6 +149,7 @@ main{padding:18px 12px}
 header{padding:15px}
 }
 </style>
+<script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2"></script>
 </head>
 <body>
 
@@ -150,33 +158,44 @@ header{padding:15px}
 <div class="logo">CA<span>O</span>S</div>
 <div class="tagline">LA SUERTE TE MUEVE. LA ESTRATEGIA TE SALVA.</div>
 </div>
-<span class="pill">EDICIÓN 1.1</span>
+<span class="pill">EDICIÓN 1.2 · ONLINE</span>
 </header>
 
 <main>
 <section id="setup" class="panel setup">
 <h1>Bienvenido a CAOS</h1>
-<p class="subtitle">Prepara a tus jugadores y comienza la carrera.</p>
-
-<div class="field">
-<label for="playerCount">Número de jugadores</label>
-<select id="playerCount" onchange="renderNameFields()">
-<option value="2">2 jugadores</option>
-<option value="3">3 jugadores</option>
-<option value="4">4 jugadores</option>
-<option value="5">5 jugadores</option>
-<option value="6">6 jugadores</option>
-</select>
+<p class="subtitle">Elige cómo quieres jugar.</p>
+<div class="menu-actions">
+<button class="primary" onclick="showLocalSetup()">🎮 JUGAR LOCAL</button>
+<button class="primary" onclick="showOnlineSetup()">🌐 JUGAR ONLINE</button>
+<button class="secondary" onclick="showRules()">📖 CÓMO JUGAR</button>
 </div>
-
+<p class="online-note" style="text-align:center;margin-top:18px">De 2 a 6 jugadores · 150 casillas</p>
+</section>
+<section id="localSetup" class="panel setup hidden">
+<h1>Partida local</h1><p class="subtitle">Prepara a tus jugadores y comienza la carrera.</p>
+<div class="field"><label for="playerCount">Número de jugadores</label><select id="playerCount" onchange="renderNameFields()"><option value="2">2 jugadores</option><option value="3">3 jugadores</option><option value="4">4 jugadores</option><option value="5">5 jugadores</option><option value="6">6 jugadores</option></select></div>
 <div id="nameFields"></div>
-
 <button class="primary" style="width:100%;margin-top:15px" onclick="startGame()">CREAR PARTIDA →</button>
-<button class="secondary" style="width:100%;margin-top:10px" onclick="showRules()">📖 ¿CÓMO JUGAR?</button>
-
-<p style="font-size:11px;color:var(--muted);text-align:center;margin-top:18px">
-Modo local · De 2 a 6 jugadores · 150 casillas
-</p>
+<button class="secondary" style="width:100%;margin-top:10px" onclick="backHome()">← VOLVER</button>
+</section>
+<section id="onlineSetup" class="panel online-panel hidden">
+<h1>Jugar online</h1><p class="subtitle">Crea una sala o entra con el código de un amigo.</p>
+<div class="field"><label for="onlineName">Tu nombre</label><input id="onlineName" maxlength="16" placeholder="Tu nombre"></div>
+<div class="field"><label for="onlineMax">Máximo de jugadores (si creas sala)</label><select id="onlineMax"><option value="2">2 jugadores</option><option value="3">3 jugadores</option><option value="4">4 jugadores</option><option value="5">5 jugadores</option><option value="6" selected>6 jugadores</option></select></div>
+<button class="primary" style="width:100%" onclick="createOnlineRoom()">CREAR SALA</button>
+<div class="field"><label for="joinCode">Código de sala</label><input id="joinCode" maxlength="6" placeholder="Ej. A1B2C3" style="text-transform:uppercase"></div>
+<button class="secondary" style="width:100%" onclick="joinOnlineRoom()">UNIRME A UNA SALA</button>
+<button class="secondary" style="width:100%;margin-top:10px" onclick="backHome()">← VOLVER</button>
+<p class="online-note">El modo online utiliza una conexión anónima de Supabase. Comparte el código de seis caracteres con tus amigos.</p>
+</section>
+<section id="lobby" class="panel online-panel hidden">
+<h1>Sala de espera</h1><p class="subtitle">Comparte este código para invitar a tus amigos.</p>
+<div class="room-code" id="roomCodeDisplay">------</div>
+<div class="lobby-list" id="lobbyPlayers"></div>
+<p class="online-note" id="lobbyStatus">Esperando jugadores...</p>
+<button class="primary" id="startOnlineBtn" style="width:100%" onclick="startOnlineGame()">INICIAR PARTIDA</button>
+<button class="secondary" style="width:100%;margin-top:10px" onclick="leaveOnlineRoom()">SALIR DE LA SALA</button>
 </section>
 
 <section id="game" class="hidden">
@@ -246,6 +265,91 @@ golden:{name:"Dado dorado",emoji:"🎲"}
 };
 
 let players=[],turn=0,finished=false,busy=false,tiles={},pendingBonus=0;
+
+// Configuración pública del proyecto Supabase (publishable key).
+const SUPABASE_URL="https://htpekqznijxdiyrvpfnp.supabase.co";
+const SUPABASE_KEY="sb_publishable_M9LUGCACwe1QG3a8bQlEMg_omzF6AC-";
+const sb=window.supabase.createClient(SUPABASE_URL,SUPABASE_KEY);
+let onlineMode=false,onlineRoom=null,onlineUser=null,onlinePlayerOrder=null,onlineChannel=null,onlineMaxPlayers=6,syncingRemote=false;
+
+function hideScreens(){["setup","localSetup","onlineSetup","lobby","game"].forEach(id=>document.getElementById(id).classList.add("hidden"));}
+function backHome(){hideScreens();document.getElementById("setup").classList.remove("hidden");}
+function showLocalSetup(){hideScreens();document.getElementById("localSetup").classList.remove("hidden");}
+function showOnlineSetup(){hideScreens();document.getElementById("onlineSetup").classList.remove("hidden");}
+async function ensureAnonymousSession(){
+ let {data:{session}}=await sb.auth.getSession();
+ if(!session){const {data,error}=await sb.auth.signInAnonymously();if(error)throw error;session=data.session;}
+ onlineUser=session.user;return session.user;
+}
+function onlineError(err){console.error(err);alert("No se pudo completar la acción online: "+(err?.message||err));}
+async function createOnlineRoom(){
+ try{
+ const name=document.getElementById("onlineName").value.trim();if(!name)throw new Error("Escribe tu nombre.");
+ await ensureAnonymousSession();onlineMaxPlayers=Number(document.getElementById("onlineMax").value);
+ const {data,error}=await sb.rpc("create_room",{p_player_name:name,p_max_players:onlineMaxPlayers});if(error)throw error;
+ const row=Array.isArray(data)?data[0]:data;await enterLobby(row.created_room_id,row.created_room_code,1,true);
+ }catch(e){onlineError(e);}
+}
+async function joinOnlineRoom(){
+ try{
+ const name=document.getElementById("onlineName").value.trim(),code=document.getElementById("joinCode").value.trim().toUpperCase();
+ if(!name||!code)throw new Error("Escribe tu nombre y el código de sala.");
+ await ensureAnonymousSession();
+ const {data,error}=await sb.rpc("join_room",{p_code:code,p_player_name:name});if(error)throw error;
+ const row=Array.isArray(data)?data[0]:data;await enterLobby(row.joined_room_id,row.joined_room_code,row.joined_player_order,false);
+ }catch(e){onlineError(e);}
+}
+async function enterLobby(roomId,code,order,isHost){
+ onlineMode=true;onlineRoom={id:roomId,code,host:isHost};onlinePlayerOrder=order;
+ hideScreens();document.getElementById("lobby").classList.remove("hidden");document.getElementById("roomCodeDisplay").textContent=code;
+ document.getElementById("startOnlineBtn").classList.toggle("hidden",!isHost);
+ await refreshLobby();
+ if(onlineChannel)await sb.removeChannel(onlineChannel);
+ onlineChannel=sb.channel("caos-room-"+roomId)
+ .on("postgres_changes",{event:"*",schema:"public",table:"room_players",filter:"room_id=eq."+roomId},refreshLobby)
+ .on("postgres_changes",{event:"UPDATE",schema:"public",table:"rooms",filter:"id=eq."+roomId},payload=>{
+ if(payload.new.status==="playing"&&payload.new.game_state?.players){applyOnlineState(payload.new.game_state);}
+ else refreshLobby();
+ }).subscribe();
+}
+async function refreshLobby(){
+ if(!onlineRoom)return;
+ const {data:room,error:roomError}=await sb.from("rooms").select("status,max_players,game_state").eq("id",onlineRoom.id).single();if(roomError)throw roomError;
+ const {data:list,error}=await sb.from("room_players").select("player_name,player_order,user_id").eq("room_id",onlineRoom.id).order("player_order");if(error)throw error;
+ document.getElementById("lobbyPlayers").innerHTML=list.map((p,i)=>`<div class="lobby-player"><span>${i+1}. ${escapeHTML(p.player_name)} ${p.user_id===onlineUser.id?"(Tú)":""}</span><span>${p.player_order===1?"👑 Anfitrión":"✓"}</span></div>`).join("");
+ document.getElementById("lobbyStatus").textContent=list.length+" / "+room.max_players+" jugadores · "+(room.status==="waiting"?"Esperando al anfitrión":"Partida iniciada");
+}
+async function startOnlineGame(){
+ try{
+ const {error}=await sb.rpc("start_game",{p_room_id:onlineRoom.id});if(error)throw error;
+ const {data:list,error:e}=await sb.from("room_players").select("player_name,player_order,user_id").eq("room_id",onlineRoom.id).order("player_order");if(e)throw e;
+ players=list.map((p,i)=>({name:p.player_name,color:COLORS[i],pos:0,items:[],frozen:false,user_id:p.user_id}));turn=0;finished=false;busy=false;pendingBonus=0;createTiles();
+ const state=buildOnlineState();const {error:saveError}=await sb.rpc("save_room_state",{p_room_id:onlineRoom.id,p_game_state:state,p_finish_turn:false});if(saveError)throw saveError;
+ launchGameUI();
+ }catch(e){onlineError(e);}
+}
+function buildOnlineState(){return {players:players.map(p=>({name:p.name,color:p.color,pos:p.pos,items:p.items,frozen:p.frozen,user_id:p.user_id})),turn,tiles,pendingBonus,finished,die1:document.getElementById("die1").textContent,die2:document.getElementById("die2").textContent};}
+function launchGameUI(){hideScreens();document.getElementById("game").classList.remove("hidden");document.getElementById("log").innerHTML="";renderAll();setStatus("Partida online · turno de "+players[turn].name);}
+function applyOnlineState(state){
+ if(!state||!Array.isArray(state.players))return;
+ syncingRemote=true;players=state.players;turn=state.turn||0;tiles=state.tiles||{};pendingBonus=state.pendingBonus||0;finished=!!state.finished;
+ document.getElementById("die1").textContent=state.die1||"⚄";document.getElementById("die2").textContent=state.die2||"⚄";
+ if(document.getElementById("lobby").classList.contains("hidden")===false)launchGameUI();
+ renderAll();setStatus("Partida online · turno de "+(players[turn]?.name||"jugador"));syncingRemote=false;
+}
+async function syncOnlineTurn(){
+ if(!onlineMode||!onlineRoom||syncingRemote)return;
+ const state=buildOnlineState();
+ state.turn=(turn+1)%players.length;
+ const {error}=await sb.rpc("save_room_state",{p_room_id:onlineRoom.id,p_game_state:state,p_finish_turn:true});
+ if(error){onlineError(error);busy=false;return;}
+ turn=(turn+1)%players.length;renderAll();
+}
+async function leaveOnlineRoom(){
+ if(onlineChannel){await sb.removeChannel(onlineChannel);onlineChannel=null;}
+ onlineRoom=null;onlineMode=false;onlinePlayerOrder=null;backHome();
+}
+
 
 function renderNameFields(){
 const count=+document.getElementById("playerCount").value;
@@ -364,6 +468,7 @@ back:["↩️","Retroceso","#9aa6c6"]
 };
 
 function startGame(){
+onlineMode=false;
 const count=+document.getElementById("playerCount").value;
 players=[];
 for(let i=0;i<count;i++){
@@ -373,7 +478,7 @@ players.push({name,color:COLORS[i],pos:0,items:[],frozen:false});
 turn=Math.floor(Math.random()*players.length);
 finished=false;busy=false;pendingBonus=0;
 createTiles();
-document.getElementById("setup").classList.add("hidden");
+hideScreens();
 document.getElementById("game").classList.remove("hidden");
 document.getElementById("log").innerHTML="";
 document.getElementById("die1").textContent="⚄";
@@ -431,7 +536,7 @@ box.innerHTML=p.items.map((id,index)=>`
 
 function renderAll(){
 renderBoard();renderPlayers();renderInventory();
-document.getElementById("rollBtn").disabled=finished||busy;
+document.getElementById("rollBtn").disabled=finished||busy||(onlineMode&&players[turn]?.user_id!==onlineUser?.id);
 }
 
 function addLog(message){
@@ -461,6 +566,7 @@ return true;
 
 function useItem(index){
 if(busy||finished)return;
+if(onlineMode&&players[turn]?.user_id!==onlineUser?.id)return;
 const p=players[turn],id=p.items[index];
 if(!id)return;
 
@@ -496,6 +602,7 @@ return p.pos+amount<=150;
 
 function rollDice(){
 if(busy||finished)return;
+if(onlineMode&&players[turn]?.user_id!==onlineUser?.id){setStatus("Espera tu turno para lanzar los dados.");return;}
 const p=players[turn];
 if(p.frozen){
 p.frozen=false;
@@ -633,6 +740,7 @@ finishTurn();
 
 function finishTurn(){
 if(finished)return;
+if(onlineMode){syncOnlineTurn();return;}
 busy=false;
 nextTurn();
 }
@@ -649,16 +757,18 @@ finished=true;busy=false;
 renderAll();
 addLog("🏆 "+p.name+" ganó la partida.");
 showModal("🏆 ¡TENEMOS GANADOR!",p.name+" ha conquistado CAOS y llegó exactamente a la casilla 150.",()=>{
+if(onlineMode){leaveOnlineRoom();return;}
 document.getElementById("game").classList.add("hidden");
-document.getElementById("setup").classList.remove("hidden");
+backHome();
 });
 }
 
 function newGame(){
 if(confirm("¿Quieres terminar esta partida y comenzar otra?")){
 finished=true;busy=false;
+if(onlineMode){leaveOnlineRoom();return;}
 document.getElementById("game").classList.add("hidden");
-document.getElementById("setup").classList.remove("hidden");
+backHome();
 }
 }
 </script>
