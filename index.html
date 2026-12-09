@@ -175,6 +175,7 @@ header{padding:15px}
 <section id="localSetup" class="panel setup hidden">
 <h1>Partida local</h1><p class="subtitle">Prepara a tus jugadores y comienza la carrera.</p>
 <div class="field"><label for="playerCount">Número de jugadores</label><select id="playerCount" onchange="renderNameFields()"><option value="2">2 jugadores</option><option value="3">3 jugadores</option><option value="4">4 jugadores</option><option value="5">5 jugadores</option><option value="6">6 jugadores</option></select></div>
+<div class="field"><label for="localGameMode">Modo de juego</label><select id="localGameMode"><option value="classic">Clásico</option><option value="chaos">Modo CAOS · extremo</option></select></div>
 <div class="field"><label for="localBoardSize">Cantidad de casillas</label><select id="localBoardSize"><option value="50">50 casillas · partida corta</option><option value="100">100 casillas · partida media</option><option value="150" selected>150 casillas · clásica</option><option value="200">200 casillas · partida larga</option><option value="250">250 casillas · desafío</option></select></div>
 <div id="nameFields"></div>
 <button class="primary" style="width:100%;margin-top:15px" onclick="startGame()">CREAR PARTIDA →</button>
@@ -184,6 +185,7 @@ header{padding:15px}
 <h1>Jugar online</h1><p class="subtitle">Crea una sala o entra con el código de un amigo.</p>
 <div class="field"><label for="onlineName">Tu nombre</label><input id="onlineName" maxlength="16" placeholder="Tu nombre"></div>
 <div class="field"><label for="onlineMax">Máximo de jugadores (si creas sala)</label><select id="onlineMax"><option value="2">2 jugadores</option><option value="3">3 jugadores</option><option value="4">4 jugadores</option><option value="5">5 jugadores</option><option value="6" selected>6 jugadores</option></select></div>
+<div class="field"><label for="onlineGameMode">Modo de juego (lo elige quien crea la sala)</label><select id="onlineGameMode"><option value="classic">Clásico</option><option value="chaos">Modo CAOS · extremo</option></select></div>
 <div class="field"><label for="onlineBoardSize">Cantidad de casillas (la elige quien crea la sala)</label><select id="onlineBoardSize"><option value="50">50 casillas · partida corta</option><option value="100">100 casillas · partida media</option><option value="150" selected>150 casillas · clásica</option><option value="200">200 casillas · partida larga</option><option value="250">250 casillas · desafío</option></select></div>
 <button class="primary" style="width:100%" onclick="createOnlineRoom()">CREAR SALA</button>
 <div class="field"><label for="joinCode">Código de sala</label><input id="joinCode" maxlength="6" placeholder="Ej. A1B2C3" style="text-transform:uppercase"></div>
@@ -228,6 +230,7 @@ header{padding:15px}
 <div class="die" id="die2">⚄</div>
 </div>
 <button class="primary roll-btn" id="rollBtn" onclick="rollDice()">LANZAR DADOS</button>
+<button class="secondary roll-btn hidden" id="endTurnBtn" onclick="finishChaosTurn()">TERMINAR TURNO</button>
 <button class="secondary roll-btn" onclick="newGame()">Nueva partida</button>
 </div>
 
@@ -266,7 +269,8 @@ freeze:{name:"Congelador",emoji:"❄️"},
 golden:{name:"Dado dorado",emoji:"🎲"}
 };
 
-let players=[],turn=0,finished=false,busy=false,tiles={},pendingBonus=0,gameLog=[],boardSize=150; 
+let players=[],turn=0,finished=false,busy=false,tiles={},pendingBonus=0,gameLog=[],boardSize=150;
+let gameMode="classic",chaosDeck=[],chaosAwaitingEnd=false,chaosRolled=false; 
 
 // Configuración pública del proyecto Supabase (publishable key).
 const SUPABASE_URL="https://htpekqznijxdiyrvpfnp.supabase.co";
@@ -287,7 +291,7 @@ function onlineError(err){console.error(err);alert("No se pudo completar la acci
 async function createOnlineRoom(){
  try{
  const name=document.getElementById("onlineName").value.trim();if(!name)throw new Error("Escribe tu nombre.");
- await ensureAnonymousSession();onlineMaxPlayers=Number(document.getElementById("onlineMax").value);boardSize=Number(document.getElementById("onlineBoardSize").value);
+ await ensureAnonymousSession();onlineMaxPlayers=Number(document.getElementById("onlineMax").value);boardSize=Number(document.getElementById("onlineBoardSize").value);gameMode=document.getElementById("onlineGameMode").value;
  const {data,error}=await sb.rpc("create_room",{p_player_name:name,p_max_players:onlineMaxPlayers});if(error)throw error;
  const row=Array.isArray(data)?data[0]:data;await enterLobby(row.created_room_id,row.created_room_code,1,true);
  }catch(e){onlineError(e);}
@@ -325,17 +329,17 @@ async function startOnlineGame(){
  try{
  const {error}=await sb.rpc("start_game",{p_room_id:onlineRoom.id});if(error)throw error;
  const {data:list,error:e}=await sb.from("room_players").select("player_name,player_order,user_id").eq("room_id",onlineRoom.id).order("player_order");if(e)throw e;
- players=list.map((p,i)=>({name:p.player_name,color:COLORS[i],pos:0,items:[],frozen:false,user_id:p.user_id}));turn=0;finished=false;busy=false;pendingBonus=0;gameLog=[];createTiles();
+ players=list.map((p,i)=>({name:p.player_name,color:COLORS[i],pos:0,items:[],frozen:false,frozenTurns:0,protectionCharges:0,user_id:p.user_id}));turn=0;chaosDeck=[];chaosAwaitingEnd=false;chaosRolled=false;finished=false;busy=false;pendingBonus=0;gameLog=[];createTiles();
  const state=buildOnlineState();const {error:saveError}=await sb.rpc("save_room_state",{p_room_id:onlineRoom.id,p_game_state:state,p_finish_turn:false});if(saveError)throw saveError;
  launchGameUI();
  }catch(e){onlineError(e);}
 }
-function buildOnlineState(){return {players:players.map(p=>({name:p.name,color:p.color,pos:p.pos,items:p.items,frozen:p.frozen,user_id:p.user_id})),turn,tiles,pendingBonus,finished,gameLog,boardSize,die1:document.getElementById("die1").textContent,die2:document.getElementById("die2").textContent};}
+function buildOnlineState(){return {players:players.map(p=>({...p})),turn,tiles,pendingBonus,finished,gameLog,boardSize,gameMode,chaosDeck,die1:document.getElementById("die1").textContent,die2:document.getElementById("die2").textContent};}
 function launchGameUI(){hideScreens();document.getElementById("game").classList.remove("hidden");renderLog();renderAll();setStatus("Partida online · turno de "+players[turn].name);}
 function applyOnlineState(state){
  if(!state||!Array.isArray(state.players))return;
  syncingRemote=true;players=state.players;turn=Number.isInteger(state.turn)?state.turn:0;tiles=state.tiles||{};pendingBonus=state.pendingBonus||0;finished=!!state.finished;busy=false;
- gameLog=Array.isArray(state.gameLog)?state.gameLog:gameLog;boardSize=Number(state.boardSize)||150;
+ gameLog=Array.isArray(state.gameLog)?state.gameLog:gameLog;boardSize=Number(state.boardSize)||150;gameMode=state.gameMode||"classic";chaosDeck=state.chaosDeck||[];chaosAwaitingEnd=false;chaosRolled=false;
  document.getElementById("die1").textContent=state.die1||"⚄";document.getElementById("die2").textContent=state.die2||"⚄";
  if(document.getElementById("lobby").classList.contains("hidden")===false)launchGameUI();
  renderLog();
@@ -370,6 +374,10 @@ box.innerHTML+=`<div class="field">
 renderNameFields();
 
 function showRules(){
+if(gameMode==="chaos"){
+showModal("MODO CAOS · REGLAS","Todos los espacios tienen efectos. Avance y retroceso extremos de 15 casillas; objetos ilimitados; interacción con rivales; eventos globales; cartas CAOS; ruleta de 8 resultados; y casillas de doble efecto. Los efectos de movimiento no activan otras casillas. Si superas la meta, rebotas hacia atrás por el excedente. Los escudos bloquean un efecto negativo cada uno. La congelación acumula turnos y empieza en el siguiente turno. Puedes usar varios objetos y usarlos antes o después de tirar; termina tu turno con el botón correspondiente. Gana quien llegue primero a la meta.");
+return;
+}
 const content=`
 <div class="rules-content">
 <p><b>🎯 OBJETIVO</b><br>
@@ -445,31 +453,28 @@ if(callback)callback();
 }
 
 function createTiles(){
-const weights=[
-["boost",14],["trap",14],["treasure",14],["shield",10],
-["portal",10],["chaos",14],["duel",10],["back",14]
-];
+if(gameMode==="chaos"){
+const weights=[["advance",15],["retreat",15],["items",10],["interaction",10],["global",10],["card",15],["roulette",10],["double",15]];
+const spaces=Array.from({length:Math.max(0,boardSize-2)},(_,i)=>i+2);
+const counts=weights.map(([type,w])=>({type,n:Math.floor(spaces.length*w/100),r:(spaces.length*w/100)%1}));
+let left=spaces.length-counts.reduce((a,x)=>a+x.n,0);
+counts.sort((a,b)=>b.r-a.r);
+for(let i=0;i<left;i++)counts[i].n++;
+for(let i=spaces.length-1;i>0;i--){const j=Math.floor(Math.random()*(i+1));[spaces[i],spaces[j]]=[spaces[j],spaces[i]];}
+tiles={};let k=0;counts.forEach(x=>{for(let i=0;i<x.n;i++)tiles[spaces[k++]]=x.type;});
+return;
+}
+const weights=[["boost",14],["trap",14],["treasure",14],["shield",10],["portal",10],["chaos",14],["duel",10],["back",14]];
 const available=boardSize-10;
 const specialTotal=Math.round(available*(100/140));
 const totalWeight=weights.reduce((sum,item)=>sum+item[1],0);
-const amounts=weights.map(([type,weight])=>({
-type,
-amount:Math.floor(specialTotal*weight/totalWeight),
-remainder:(specialTotal*weight/totalWeight)%1
-}));
+const amounts=weights.map(([type,weight])=>({type,amount:Math.floor(specialTotal*weight/totalWeight),remainder:(specialTotal*weight/totalWeight)%1}));
 let assigned=amounts.reduce((sum,item)=>sum+item.amount,0);
 amounts.sort((a,b)=>b.remainder-a.remainder);
 for(let i=0;i<specialTotal-assigned;i++)amounts[i].amount++;
 let positions=Array.from({length:available},(_,i)=>i+5);
-for(let i=positions.length-1;i>0;i--){
-const j=Math.floor(Math.random()*(i+1));
-[positions[i],positions[j]]=[positions[j],positions[i]];
-}
-tiles={};
-let index=0;
-amounts.forEach(({type,amount})=>{
-for(let i=0;i<amount;i++)tiles[positions[index++]]=type;
-});
+for(let i=positions.length-1;i>0;i--){const j=Math.floor(Math.random()*(i+1));[positions[i],positions[j]]=[positions[j],positions[i]];}
+tiles={};let index=0;amounts.forEach(({type,amount})=>{for(let i=0;i<amount;i++)tiles[positions[index++]]=type;});
 }
 
 const TILE_INFO={
@@ -480,20 +485,22 @@ shield:["🛡️","Escudo","#35b9ed"],
 portal:["🌀","Portal","#a17aff"],
 chaos:["⚡","Caos","#d078ff"],
 duel:["⚔️","Duelo","#ff83aa"],
-back:["↩️","Retroceso","#9aa6c6"]
+back:["↩️","Retroceso","#9aa6c6"],
+advance:["🚀","Avance +15","#35d8e8"],retreat:["💥","Retroceso -15","#ff647c"],items:["🎒","Objetos","#ffca67"],interaction:["⚔️","Interacción","#ff83aa"],global:["🌪️","Evento global","#a17aff"],card:["🃏","Carta CAOS","#d078ff"],roulette:["🎡","Ruleta","#ff914d"],double:["☠️","Doble efecto","#ff526d"]
 };
 
 function startGame(){
 onlineMode=false;
 const count=+document.getElementById("playerCount").value;
 boardSize=Number(document.getElementById("localBoardSize").value)||150;
+gameMode=document.getElementById("localGameMode").value;chaosDeck=[];chaosAwaitingEnd=false;chaosRolled=false;
 players=[];gameLog=[];
 for(let i=0;i<count;i++){
 const name=document.getElementById("name"+i).value.trim()||"Jugador "+(i+1);
-players.push({name,color:COLORS[i],pos:0,items:[],frozen:false});
+players.push({name,color:COLORS[i],pos:0,items:[],frozen:false,frozenTurns:0,protectionCharges:0});
 }
 turn=Math.floor(Math.random()*players.length);
-finished=false;busy=false;pendingBonus=0;
+finished=false;busy=false;pendingBonus=0;chaosAwaitingEnd=false;chaosRolled=false;document.getElementById("endTurnBtn").classList.add("hidden");
 createTiles();
 hideScreens();
 document.getElementById("game").classList.remove("hidden");
@@ -502,7 +509,7 @@ document.getElementById("die1").textContent="⚄";
 document.getElementById("die2").textContent="⚄";
 addLog("🎮 ¡La partida de CAOS ha comenzado!");
 renderAll();
-setStatus("¡Comienza "+players[turn].name+"!");
+setStatus("Modo "+(gameMode==="chaos"?"CAOS":"Clásico")+" · ¡Comienza "+players[turn].name+"!");
 }
 
 function renderBoard(){
@@ -540,7 +547,7 @@ document.getElementById("players").innerHTML=players.map((p,i)=>`
 <div class="player ${i===turn&&!finished?"active":""}">
 <span class="dot" style="background:${p.color}"></span>
 <div class="player-info"><strong>${escapeHTML(p.name)}</strong>
-<small>${p.pos===0?"Salida":"Casilla "+p.pos}${p.frozen?" · ❄️ Congelado":""}</small></div>
+<small>${p.pos===0?"Salida":"Casilla "+p.pos}${gameMode==="chaos"&&p.frozenTurns>0?" · ❄️ "+p.frozenTurns+" turnos":p.frozen?" · ❄️ Congelado":""}</small></div>
 ${i===turn&&!finished?"<span>▶</span>":""}
 </div>`).join("");
 document.getElementById("turnLabel").textContent=finished?"Partida terminada":"Turno de "+players[turn].name;
@@ -559,7 +566,8 @@ box.innerHTML=p.items.map((id,index)=>`
 
 function renderAll(){
 renderBoard();renderPlayers();renderInventory();
-document.getElementById("rollBtn").disabled=finished||busy||(onlineMode&&players[turn]?.user_id!==onlineUser?.id);
+document.getElementById("rollBtn").disabled=finished||busy||chaosAwaitingEnd||chaosRolled||(onlineMode&&players[turn]?.user_id!==onlineUser?.id);
+document.getElementById("endTurnBtn").classList.toggle("hidden",gameMode!=="chaos"||!chaosAwaitingEnd||finished);
 }
 
 function renderLog(){
@@ -577,11 +585,11 @@ return String(s).replace(/[&<>"']/g,c=>({"&":"&amp;","<":"&lt;",">":"&gt;",'"':"
 }
 
 function addItem(p,id){
-if(p.items.length>=3){
+if(gameMode==="classic"&&p.items.length>=3){
 showModal("Inventario lleno","Tienes tres objetos. No puedes recoger "+ITEMS[id].name+".");
 return false;
 }
-if(id==="shield"&&p.items.filter(x=>x==="shield").length>=2){
+if(gameMode==="classic"&&id==="shield"&&p.items.filter(x=>x==="shield").length>=2){
 showModal("Límite de escudos","Ya tienes dos escudos. No puedes guardar otro.");
 return false;
 }
@@ -593,34 +601,117 @@ return true;
 function useItem(index){
 if(busy||finished)return;
 if(onlineMode&&players[turn]?.user_id!==onlineUser?.id)return;
-const p=players[turn],id=p.items[index];
-if(!id)return;
-
-if(id==="shield"){
-showModal("Escudo 🛡️","El escudo se activa automáticamente cuando caigas en una trampa.");
-return;
-}
+if(gameMode==="chaos"&&!chaosAwaitingEnd&&!chaosRolled){/* se permite antes de tirar */}
+if(gameMode==="chaos"&&players[turn]?.frozenTurns>0)return;
+const p=players[turn],id=p.items[index];if(!id)return;
+if(id==="shield"){showModal("Escudo 🛡️","El escudo se activa automáticamente al recibir un efecto negativo.");return;}
+if(gameMode==="chaos"){
 if(id==="turbo"||id==="golden"){
-pendingBonus+=id==="turbo"?5:6;
-p.items.splice(index,1);
-addLog(p.name+" activó "+ITEMS[id].name+".");
-setStatus("Bonus preparado: +"+pendingBonus+" casillas.");
+p.items.splice(index,1);const amount=id==="turbo"?15:12;moveChaos(p,amount);addLog(p.name+" usó "+ITEMS[id].name+" y avanzó "+amount+".");
 }else{
-const targets=players.map((x,i)=>({x,i})).filter(o=>o.i!==turn);
-const target=targets[Math.floor(Math.random()*targets.length)];
-if(id==="swap"){
-[p.pos,target.x.pos]=[target.x.pos,p.pos];
-addLog(p.name+" intercambió posiciones con "+target.x.name+".");
-showModal("¡Intercambio! 🔄","Intercambiaste posiciones con "+target.x.name+".");
-}else{
-target.x.frozen=true;
-addLog(p.name+" congeló a "+target.x.name+".");
-showModal("¡Rival congelado! ❄️",target.x.name+" perderá su próximo turno.");
+const targetIndex=chooseRival(p.name,id==="swap"?"¿Con quién quieres intercambiar posiciones?":"¿A quién quieres congelar durante 2 turnos?");
+if(targetIndex===null)return;
+const target=players[targetIndex];
+if(id==="swap"){[p.pos,target.pos]=[target.pos,p.pos];addLog(p.name+" intercambió posiciones con "+target.name+".");}
+if(id==="freeze"){target.frozenTurns=(target.frozenTurns||0)+2;p.items.splice(index,1);addLog(p.name+" congeló a "+target.name+" durante 2 turnos.");}
+if(id==="swap")p.items.splice(index,1);
 }
-p.items.splice(index,1);
+renderAll();return;
 }
+if(id==="turbo"||id==="golden"){pendingBonus+=id==="turbo"?5:6;p.items.splice(index,1);addLog(p.name+" activó "+ITEMS[id].name+".");setStatus("Bonus preparado: +"+pendingBonus+" casillas.");}
+else{const targets=players.map((x,i)=>({x,i})).filter(o=>o.i!==turn);const target=targets[Math.floor(Math.random()*targets.length)];if(id==="swap"){[p.pos,target.x.pos]=[target.x.pos,p.pos];addLog(p.name+" intercambió posiciones con "+target.x.name+".");showModal("¡Intercambio! 🔄","Intercambiaste posiciones con "+target.x.name+".");}else{target.x.frozen=true;addLog(p.name+" congeló a "+target.x.name+".");showModal("¡Rival congelado! ❄️",target.x.name+" perderá su próximo turno.");}p.items.splice(index,1);}
 renderAll();
 }
+function chooseRival(actor,question){
+const options=players.map((p,i)=>({p,i})).filter(x=>x.i!==turn);
+if(!options.length)return null;
+const answer=prompt(question+"\n"+options.map((x,j)=>(j+1)+". "+x.p.name).join("\n")+"\nEscribe el número:");
+const n=Number(answer);if(!Number.isInteger(n)||n<1||n>options.length)return null;
+return options[n-1].i;
+}
+function moveChaos(p,amount){
+const target=p.pos+amount;
+if(target>boardSize){const overflow=target-boardSize;p.pos=Math.max(0,boardSize-overflow);}
+else p.pos=Math.max(0,target);
+if(p.pos>=boardSize){p.pos=boardSize;winGame(p);}
+renderAll();
+}
+function consumeNegative(p,fn){
+if(p.protectionCharges>0){p.protectionCharges--;addLog(p.name+" bloqueó un efecto negativo con Invencible.");return;}
+const shield=p.items.indexOf("shield");
+if(shield>=0){p.items.splice(shield,1);addLog(p.name+" bloqueó un efecto negativo con un escudo.");return;}
+fn();
+}
+function randomRivalIndex(except){const a=players.map((p,i)=>i).filter(i=>i!==except);return a[Math.floor(Math.random()*a.length)];}
+function applyChaosEffect(p,effect){
+if(finished)return;
+switch(effect){
+case "advance":moveChaos(p,15);break;
+case "retreat":consumeNegative(p,()=>moveChaos(p,-15));break;
+case "items":for(let i=0;i<3;i++)addItem(p,randomItem());break;
+case "freeze":consumeNegative(p,()=>p.frozenTurns=(p.frozenTurns||0)+2);break;
+case "loseItems":consumeNegative(p,()=>p.items=[]);break;
+case "loseTurn":consumeNegative(p,()=>p.frozenTurns=(p.frozenTurns||0)+1);break;
+case "steal":{const j=randomRivalIndex(players.indexOf(p)),r=players[j];for(let i=0;i<2&&r.items.length;i++){const k=Math.floor(Math.random()*r.items.length);p.items.push(r.items.splice(k,1)[0]);}break;}
+case "swap":{const j=randomRivalIndex(players.indexOf(p)),r=players[j];[p.pos,r.pos]=[r.pos,p.pos];break;}
+case "allBack10":players.forEach(x=>consumeNegative(x,()=>moveChaos(x,-10)));break;
+case "allForward10":players.forEach(x=>moveChaos(x,10));break;
+case "allBack15":players.forEach(x=>consumeNegative(x,()=>moveChaos(x,-15)));break;
+case "allLoseItem":players.forEach(x=>consumeNegative(x,()=>{if(x.items.length)x.items.splice(Math.floor(Math.random()*x.items.length),1);}));break;
+case "allLoseItems":players.forEach(x=>consumeNegative(x,()=>x.items=[]));break;
+case "allSwap":{const pos=players.map(x=>x.pos).sort(()=>Math.random()-.5);players.forEach((x,i)=>x.pos=pos[i]);break;}
+case "allBack5":players.forEach(x=>consumeNegative(x,()=>moveChaos(x,-5)));break;
+}
+}
+function randomItem(){return ["shield","turbo","swap","freeze","golden"][Math.floor(Math.random()*5)];}
+function drawChaosCard(p){
+if(!chaosDeck.length){chaosDeck=["Despegue","Botín doble","Rey por un turno","Doble suerte","Invencible","Caída libre","Despojo","Congelado","Intercambio forzado","Mala racha","Erupción","Tormenta","Meteorito","Fiesta loca","Reinicio"];for(let i=chaosDeck.length-1;i>0;i--){const j=Math.floor(Math.random()*(i+1));[chaosDeck[i],chaosDeck[j]]=[chaosDeck[j],chaosDeck[i]];}}
+const card=chaosDeck.pop();addLog(p.name+" robó la carta: "+card+".");
+switch(card){
+case "Despegue":moveChaos(p,20);break;
+case "Botín doble":for(let i=0;i<4;i++)addItem(p,randomItem());break;
+case "Rey por un turno":{const leader=players.reduce((a,b)=>b.pos>a.pos?b:a);[p.pos,leader.pos]=[leader.pos,p.pos];addItem(p,"shield");break;}
+case "Doble suerte":p.nextRollDouble=true;break;
+case "Invencible":p.protectionCharges=(p.protectionCharges||0)+2;break;
+case "Caída libre":consumeNegative(p,()=>moveChaos(p,-20));break;
+case "Despojo":consumeNegative(p,()=>p.items=[]);break;
+case "Congelado":consumeNegative(p,()=>p.frozenTurns=(p.frozenTurns||0)+2);break;
+case "Intercambio forzado":{const last=players.reduce((a,b)=>b.pos<a.pos?b:a);[p.pos,last.pos]=[last.pos,p.pos];break;}
+case "Mala racha":p.nextRollHalf=true;break;
+case "Erupción":players.forEach(x=>consumeNegative(x,()=>moveChaos(x,-10)));break;
+case "Tormenta":{const pos=players.map(x=>x.pos).sort(()=>Math.random()-.5);players.forEach((x,i)=>x.pos=pos[i]);break;}
+case "Meteorito":players.filter(x=>x!==p).forEach(x=>consumeNegative(x,()=>moveChaos(x,-15)));break;
+case "Fiesta loca":players.forEach(x=>moveChaos(x,10));break;
+case "Reinicio":players.forEach(x=>consumeNegative(x,()=>{x.items=[];moveChaos(x,-5);}));break;
+}
+showModal("🃏 "+card,"La carta ha activado su efecto. ¡Que siga la partida!");
+}
+function resolveChaosTile(p){
+const type=tiles[p.pos];if(!type){finishChaosRoll();return;}
+const rivals=players.filter(x=>x!==p);
+switch(type){
+case "advance":moveChaos(p,15);addLog(p.name+" avanzó 15 casillas.");break;
+case "retreat":consumeNegative(p,()=>moveChaos(p,-15));addLog(p.name+" recibió un retroceso.");break;
+case "items":for(let i=0;i<3;i++)addItem(p,randomItem());showModal("🎒 ¡Botín!","Recibiste 3 objetos aleatorios.");break;
+case "interaction":{const j=chooseRival(p.name,"Elige un rival para tu acción:");if(j!==null){const r=players[j];const choice=prompt("Elige acción contra "+r.name+":\n1. Robarle 2 objetos\n2. Congelarlo 2 turnos\n3. Intercambiar posiciones\n4. Hacerlo retroceder 15");const n=Number(choice);if(n===1){for(let i=0;i<2&&r.items.length;i++){const k=Math.floor(Math.random()*r.items.length);p.items.push(r.items.splice(k,1)[0]);}}else if(n===2)consumeNegative(r,()=>r.frozenTurns=(r.frozenTurns||0)+2);else if(n===3)[p.pos,r.pos]=[r.pos,p.pos];else if(n===4)consumeNegative(r,()=>moveChaos(r,-15));}break;}
+case "global":{const events=["allBack10","allForward10","allBack15","allLoseItem","allSwap","allLoseItems"];const e=events[Math.floor(Math.random()*events.length)];applyChaosEffect(p,e);showModal("🌪️ Evento global","Un evento afecta a todos: "+e+".");break;}
+case "card":drawChaosCard(p);break;
+case "roulette":{const outcomes=["advance","retreat","items","loseTurn","swap","allBack10","allForward10","allLoseItem"];const e=outcomes[Math.floor(Math.random()*outcomes.length)];if(["advance","retreat","items","loseTurn","swap"].includes(e))applyChaosEffect(p,e);else applyChaosEffect(p,e);showModal("🎡 Ruleta de la desgracia","Resultado: "+e+".");break;}
+case "double":{const pool=["advance","retreat","items","loseTurn","swap","loseItems","allBack10","allForward10"];const a=pool.splice(Math.floor(Math.random()*pool.length),1)[0],b=pool[Math.floor(Math.random()*pool.length)];applyChaosEffect(p,a);applyChaosEffect(p,b);showModal("☠️ DOBLE EFECTO",a+" + "+b+". Los efectos se aplican sin activar otras casillas.");break;}
+}
+addLog("Casilla CAOS: "+type+".");renderAll();
+if(!finished)finishChaosRoll();
+}
+function finishChaosRoll(){
+busy=false;chaosAwaitingEnd=true;renderAll();
+setStatus("Puedes usar objetos antes de terminar tu turno.");
+document.getElementById("endTurnBtn").classList.remove("hidden");
+}
+function finishChaosTurn(){
+if(!chaosAwaitingEnd||finished)return;
+chaosAwaitingEnd=false;chaosRolled=false;document.getElementById("endTurnBtn").classList.add("hidden");finishTurn();
+}
+
 
 function canMove(p,amount){
 return p.pos+amount<=boardSize;
@@ -628,48 +719,42 @@ return p.pos+amount<=boardSize;
 
 function rollDice(){
 if(busy||finished)return;
+if(chaosAwaitingEnd||chaosRolled)return;
 if(onlineMode&&players[turn]?.user_id!==onlineUser?.id){setStatus("Espera tu turno para lanzar los dados.");return;}
 const p=players[turn];
-if(p.frozen){
-p.frozen=false;
+if(gameMode==="chaos"?(p.frozenTurns||0)>0:p.frozen){
+if(gameMode==="chaos")p.frozenTurns--;
+else p.frozen=false;
 addLog(p.name+" perdió su turno por congelación.");
-busy=true;
-showModal("Turno congelado ❄️",p.name+" pierde este turno.",finishTurn);
-return;
+busy=true;showModal("Turno congelado ❄️",p.name+" pierde este turno.",()=>{if(gameMode==="chaos"){busy=false;finishTurn();}else finishTurn();});return;
 }
-busy=true;
-document.getElementById("rollBtn").disabled=true;
+busy=true;document.getElementById("rollBtn").disabled=true;
 const d1=document.getElementById("die1"),d2=document.getElementById("die2");
-d1.classList.add("rolling");d2.classList.add("rolling");
-let ticks=0;
+d1.classList.add("rolling");d2.classList.add("rolling");let ticks=0;
 const timer=setInterval(()=>{
-d1.textContent=1+Math.floor(Math.random()*6);
-d2.textContent=1+Math.floor(Math.random()*6);
-ticks++;
+d1.textContent=1+Math.floor(Math.random()*6);d2.textContent=1+Math.floor(Math.random()*6);ticks++;
 if(ticks>=10){
-clearInterval(timer);
-d1.classList.remove("rolling");d2.classList.remove("rolling");
-const a=1+Math.floor(Math.random()*6),b=1+Math.floor(Math.random()*6);
-d1.textContent=a;d2.textContent=b;
-const total=a+b+pendingBonus;
-pendingBonus=0;
-addLog(p.name+" lanzó "+a+" + "+b+(total>a+b?" + bonus":"")+" = "+total+".");
-if(!canMove(p,total)){
-setStatus("¡Te pasaste de la meta! Permaneces en tu posición.");
-addLog(p.name+" no pudo avanzar porque superaría la meta.");
-finishTurn();
-}else{
-p.pos+=total;
-setStatus(p.name+" avanzó hasta la casilla "+p.pos+".");
-renderAll();
-if(p.pos===boardSize){winGame(p);return;}
-setTimeout(()=>resolveTile(p),350);
-}
+clearInterval(timer);d1.classList.remove("rolling");d2.classList.remove("rolling");
+const a=1+Math.floor(Math.random()*6),b=1+Math.floor(Math.random()*6);d1.textContent=a;d2.textContent=b;
+let total=a+b+(gameMode==="classic"?pendingBonus:0);pendingBonus=0;
+if(gameMode==="chaos"){if(p.nextRollDouble){total*=2;p.nextRollDouble=false;}if(p.nextRollHalf){total=Math.floor(total/2);p.nextRollHalf=false;}}
+addLog(p.name+" lanzó "+a+" + "+b+" = "+total+".");
+if(gameMode==="chaos"){
+chaosRolled=true;
+const target=p.pos+total;
+if(target>boardSize){const overflow=target-boardSize;p.pos=Math.max(0,boardSize-overflow);}
+else p.pos=target;
+setStatus(p.name+" avanzó hasta la casilla "+p.pos+".");renderAll();
+if(p.pos>=boardSize){winGame(p);return;}
+setTimeout(()=>resolveTile(p),250);
+}else if(!canMove(p,total)){setStatus("¡Te pasaste de la meta! Permaneces en tu posición.");addLog(p.name+" no pudo avanzar porque superaría la meta.");finishTurn();}
+else{p.pos+=total;setStatus(p.name+" avanzó hasta la casilla "+p.pos+".");renderAll();if(p.pos===boardSize){winGame(p);return;}setTimeout(()=>resolveTile(p),350);}
 }
 },75);
 }
 
 function resolveTile(p){
+if(gameMode==="chaos"){resolveChaosTile(p);return;}
 const type=tiles[p.pos];
 if(!type){finishTurn();return;}
 switch(type){
@@ -766,6 +851,7 @@ finishTurn();
 
 function finishTurn(){
 if(finished)return;
+chaosAwaitingEnd=false;chaosRolled=false;document.getElementById("endTurnBtn").classList.add("hidden");
 if(onlineMode){syncOnlineTurn();return;}
 busy=false;
 nextTurn();
