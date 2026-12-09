@@ -747,8 +747,14 @@ else p.pos=target;
 setStatus(p.name+" avanzó hasta la casilla "+p.pos+".");renderAll();
 if(p.pos>=boardSize){winGame(p);return;}
 setTimeout(()=>resolveTile(p),250);
-}else if(!canMove(p,total)){setStatus("¡Te pasaste de la meta! Permaneces en tu posición.");addLog(p.name+" no pudo avanzar porque superaría la meta.");finishTurn();}
-else{p.pos+=total;setStatus(p.name+" avanzó hasta la casilla "+p.pos+".");renderAll();if(p.pos===boardSize){winGame(p);return;}setTimeout(()=>resolveTile(p),350);}
+}else{
+const target=p.pos+total;
+if(target>boardSize){const overflow=target-boardSize;p.pos=Math.max(0,boardSize-overflow);}
+else p.pos=target;
+setStatus(p.name+" avanzó hasta la casilla "+p.pos+".");renderAll();
+if(p.pos>=boardSize){winGame(p);return;}
+setTimeout(()=>resolveTile(p),350);
+}
 }
 },75);
 }
